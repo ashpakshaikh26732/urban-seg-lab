@@ -1,0 +1,18 @@
+{
+  "model": "unet",
+  "data_root": "datasets/cityscapes",
+  "image_height": 640,
+  "image_width": 1280,
+  "batch_size": 1,
+  "epochs": 250,
+  "learning_rate": 1e-05,
+  "weight_decay": 1e-05,
+  "checkpoint_dir": "checkpoints/unet",
+  "log_dir": "runs/unet",
+  "backbone_weights": null,
+  "strategy": "auto",
+  "augment": true,
+  "seed": 42,
+  "early_stopping_patience": 15,
+  "lr_patience": 5
+}

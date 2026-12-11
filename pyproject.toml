@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "cityscapes-segmentation"
+version = "0.1.0"
+description = "Modular TensorFlow FCN, UNet and UNet++ pipelines for Cityscapes"
+readme = "README.md"
+requires-python = ">=3.10,<3.13"
+dynamic = ["dependencies"]
+
+[project.optional-dependencies]
+video = ["opencv-python-headless>=4.8,<4.12"]
+
+[project.scripts]
+cityscapes-train = "training.train:main"
+cityscapes-evaluate = "inference.evaluate:main"
+cityscapes-predict = "inference.predict:main"
+
+[tool.setuptools.dynamic]
+dependencies = {file = ["requirements.txt"]}
+
+[tool.setuptools.packages.find]
+include = ["models*", "metrics*", "losses*", "data*", "training*", "inference*", "utils*"]
+
+[tool.ruff]
+extend-exclude = ["notebooks"]
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "I"]

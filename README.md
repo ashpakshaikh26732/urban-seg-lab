@@ -1,174 +1,145 @@
-# 🧠 Semantic Segmentation with FCN, UNet & UNet++
+# Cityscapes semantic segmentation
 
-A 5-Month Deep Learning Pipeline for Urban Scene Understanding (Cityscapes Dataset)
+A personal project developed in my second year, now organized as a Python codebase.
+FCN, UNet and UNet++ use TensorFlow and ResNet50 encoders. The original notebooks,
+outputs, historical results and checkpoint links are preserved in
+[notebooks/README-original.md](notebooks/README-original.md).
 
-> Built from scratch using TensorFlow, TPU acceleration, custom training loops, and full metric tracking.
-> 
-
----
-
-## 📌 Project Overview
-
-This repository contains the complete training pipelines for three semantic segmentation models:
-
-- 🔵 FCN (Fully Convolutional Network)
-- 🟢 UNet
-- 🟨 UNet++
-
-All models are trained and evaluated on the [Cityscapes Dataset](https://www.cityscapes-dataset.com/), using custom training loops, deep supervision (for UNet++), class-weighted losses, and detailed metric tracking.
-
-> ⚙️ Built using TensorFlow 2.x + TPU (v3-8) + tf.data
-> 
-> 
-> 🕒 Developed over 5 months (Jan 2025 – May 2025)
-> 
-
----
-
-## 📂 Directory Structure
-
-```
-.
-├── fcn.ipynb               # Full FCN pipeline
-├── unet.ipynb              # Full UNet pipeline
-├── unet_plus_plus.ipynb    # Full UNet++ pipeline with deep supervision
-├── README.md               # This file
-└── assets/                 # Charts, sample images, output videos (optional)
-
+```text
+configs/       Model-specific JSON settings
+models/        FCN, UNet and UNet++ architectures and model factory
+metrics/       Mean/per-class IoU, Dice and pixel accuracy
+losses/        Class-weighted cross entropy + Dice; deep supervision loss
+data/          Cityscapes file pairing, label mapping and tf.data pipelines
+training/      Training CLI, configuration and custom distributed loop
+inference/     Checkpoint evaluation and image/video prediction
+utils/         Device strategies, checkpoint loading and mask colors
+tests/         Synthetic checks that do not train models
+notebooks/     Original notebooks, kept unchanged for reference
 ```
 
-Each notebook includes:
+## Setup
 
-- Data loading & augmentation (with tf.data)
-- Model architecture definition
-- Custom loss functions & metrics
-- TPU strategy setup
-- Custom training loop
-- Real-time logging & callbacks
-- Output visualization
-
----
-
-## 🚀 How to Run
-
-> Recommended: Google Colab with TPU enabled
-> 
-1. Clone this repository:
+Use Python 3.10–3.12. From the repository root:
 
 ```bash
-git clone <https://github.com/ashpakshaikh26732/Unet-FCN.git>
-cd Unet-FCN
-
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -e .
+# Optional, for video prediction:
+python -m pip install -e '.[video]'
 ```
 
-1. Open any notebook in Jupyter/Colab:
-    - `fcn.ipynb`
-    - `unet.ipynb`
-    - `unet_plus_plus.ipynb`
-2. Upload and mount the Cityscapes dataset.
-3. Run the notebook cells to:
-    - Prepare data
-    - Initialize model and optimizer
-    - Train on TPU
-    - Evaluate & visualize results
+The code targets TensorFlow 2.18 with Keras 3.8, matching the notebook era. For TPU use, install the
+compatible TensorFlow/TPU runtime in your TPU environment and set `strategy` to
+`"tpu"`. `"auto"` selects available GPUs or CPU; `"cpu"` and `"gpu"` are explicit
+choices. Device initialization happens only when an entry point runs.
 
----
+## Dataset and configuration
 
-## 📊 Metrics Tracked
+Extract the downloaded Cityscapes archives into one directory:
 
-Each model logs the following during training and validation:
+```text
+datasets/cityscapes/
+├── leftImg8bit/
+│   ├── train/<city>/*_leftImg8bit.png
+│   └── val/<city>/*_leftImg8bit.png
+└── gtFine/
+    ├── train/<city>/*_gtFine_labelIds.png
+    └── val/<city>/*_gtFine_labelIds.png
+```
 
-- Mean IoU
-- Per-Class IoU
-- Dice Coefficient
-- Per-Class Dice Coefficient
-- Pixel Accuracy
+Set `data_root` in a copy of `configs/fcn.json`, `configs/unet.json` or
+`configs/unet_plus_plus.json`. Paths are relative to the working directory;
+absolute paths work too. Files are paired by city and sample name. Raw label IDs
+are mapped to the 19 training classes; void IDs remain 255. Use `labelIds` masks,
+not `labelTrainIds`, color masks or instance masks. The public test split has no
+usable ground-truth labels, so evaluation defaults to validation.
 
-> 📉 Logged to TensorBoard and console per epoch
-> 
-> 
-> 🎨 Visual outputs include side-by-side comparisons and video predictions
-> 
+Defaults retain each dedicated notebook's image resolution and learning rate.
+Dimensions must be multiples of 32, and `batch_size` is the **global** batch size
+across replicas. Set it to a multiple of the replica count for distributed runs.
+All image paths use RGB input and ResNet50 preprocessing. `backbone_weights` is
+`null` by default, so model construction does not download weights. For a future
+training run from ImageNet initialization, set it to `"imagenet"`.
 
----
+## Use your existing checkpoints
 
-## 📉 Sample Performance (Validation Set)
+Evaluation and prediction restore weights and use `training=False`. They do not
+create an optimizer, update weights or write checkpoints. A checkpoint argument
+can be a directory containing TensorFlow checkpoint metadata, a prefix such as
+`/path/to/ckpt-66`, or a Keras `.weights.h5` file.
 
-| Metric | FCN | UNet | UNet++ |
-| --- | --- | --- | --- |
-| Mean IoU | 0.25491962 | 0.53104955| 0.5090988 |
-| Dice Coefficient | 0.31672868 | 0.50593156 | 0.599607 |
-| Pixel Accuracy | 0.7781333 | 0.89559335 | 0.88769466 |
-| Per-Class IoU (avg.) |0.8164124 |0.900773 | 0.87267226 |
-| Per-Class Dice (avg.) | 0.89892864 | 0.94779664 | 0.93200713 |
+```bash
+python -m inference.predict --config configs/unet.json \
+  --checkpoint /path/to/unet/ckpt-66 \
+  --input /path/to/street.png --output outputs/mask.png
 
-> Replace with actual results when available.
-> 
+python -m inference.evaluate --config configs/unet.json \
+  --checkpoint /path/to/unet/ckpt-66
 
----
+python -m inference.predict --config configs/unet_plus_plus.json \
+  --checkpoint /path/to/unet_plus_plus \
+  --input /path/to/street.mp4 --output outputs/masks.mp4 --video
+```
 
-## 🎥 Visual Outputs
+Predictions use the Cityscapes RGB palette at the original image/video dimensions.
+Video output contains masks and does not preserve audio. UNet++ has five output
+heads; prediction and metrics use the final head. Its loss supervises every head
+at its own resolution.
 
-📸 Includes:
+The model attribute names, layers and filter sizes were retained from
+`FCN.ipynb`, `Unet.ipynb` and `UNET++.ipynb`. The older combined experiments contain
+different architectures, so their checkpoints may require the corresponding
+original definitions. The loader also recovers list-held UNet++ convolution weights from the optimizer
+references in legacy TensorFlow checkpoints, without creating optimizer slots.
+New UNet++ checkpoints explicitly track those layers. Restore checks fail on
+unmatched model variables rather than silently accepting missing weights. Original checkpoint files are not in
+this repository, so compatibility with your actual saved files must still be
+verified. Use the same architecture and input resolution as the saved run.
 
+## Training entry point
 
+Training runs only when explicitly invoked without `--dry-run`:
 
-- FCN prediction
-  ![Screenshot from 2025-06-05 19-26-43](https://github.com/user-attachments/assets/e5032e73-5b93-4d70-907e-47b04032c932)
+```bash
+# Safe configuration check: no TensorFlow import, dataset access or training.
+python -m training.train --config configs/unet.json --dry-run
 
-- UNet prediction
-  ![Screenshot from 2025-06-05 19-25-33](https://github.com/user-attachments/assets/de41bf2c-802e-401d-aadb-81d29c1390a9)
+# Future training, only when you want it:
+python -m training.train --config configs/unet.json
+python -m training.train --config configs/unet.json --resume /path/to/ckpt-66
+python -m training.train --config configs/unet.json --weights /path/to/model.weights.h5
+```
 
-- UNet++ prediction
-  ![Screenshot from 2025-06-05 19-27-14](https://github.com/user-attachments/assets/628138bc-afc4-476f-858f-75732dd6658c)
+`--resume` restores model, optimizer and the last completed epoch from a TensorFlow
+object checkpoint; `--weights` starts a new optimizer and epoch count. Keep old
+checkpoint folders as restore sources and choose a new `checkpoint_dir` for new
+runs. Existing runs are not overwritten by a fresh invocation. Checkpoints record
+the completed epoch; resuming starts at the next epoch. Learning rate reduction
+and early stopping patience counters restart when resuming.
 
-  
+The custom loop supports CPU, GPU and TPU strategies, AdamW, early stopping,
+learning rate reduction, TensorBoard and five retained checkpoints. TensorBoard
+logs live in `log_dir`; resolved settings are saved alongside them.
 
-🎥 Output videos : 
-unet : 
-https://drive.google.com/file/d/1BCWPqDrUAR7uq42xE2ZhZGSSJfaP_pHH/view
-unet ++ :
-https://drive.google.com/file/d/1rQwEJWyJwifFZe8A_IPcFmTfd0fKTe4s/view
+## Validation and migration notes
 
+```bash
+python -m unittest discover -s tests -v
+python -m tests.check_models
+```
 
-## 🧠 Highlights
+These checks use synthetic data and inference only, with no training steps or
+weight downloads. The model check also restores checkpoints produced by the
+original notebook classes into the extracted models at a small resolution.
 
-- ✅ Custom training loop (not using model.fit)
-- ✅ Deep supervision support for UNet++
-- ✅ 5+ metrics tracked per model (train & val)
-- ✅ Live logger using tqdm + IPython
-- ✅ TPU-optimized with dynamic input sizes
+The refactor fixes void-label handling: notebook preprocessing replaced void
+pixels with class 0, and some metrics counted those pixels inconsistently. Losses
+now mask them before cross entropy and Dice; metrics share a dataset-level
+confusion matrix and exclude absent classes from macro averages. Augmentation
+adjusts brightness before ResNet preprocessing. Batch normalization and dropout
+receive the explicit training flag. These fixes mean new evaluation scores can
+differ from the historical notebook results.
 
----
-
-## ⚠️ Known Limitations
-
-- Reduced input resolution due to TPU memory constraints
-- Cityscapes dataset must be pre-downloaded (not included)
-- Training time is long for UNet++ due to deep supervision
-
----
-
-## 📨 Contact & Contributions
-
-This project was developed by:
-
-👨‍💻 Ashpak Shaikh
-
-📧 [ashpakshaikh26732@gmail.com](mailto:ashpakshaikh26732@gmail.com)
-
-🔗 [LinkedIn]([https://www.linkedin.com/in/yourprofile](https://www.linkedin.com/in/ashpak-shaikh-88a7372b0?lipi=urn%3Ali%3Apage%3Ad_flagship3_profile_view_base_contact_details%3Bv7wwAfM0Suut4XebapJt0Q%3D%3D))
-
-Feel free to fork, star ⭐️, or open issues / pull requests! Collaboration is welcome.
-
----
-
-## 📖 Related Links
-
-- 📖 [Full Technical Blog](https://your-blog-link.com/)
-- [FCN Model Checkpoints](https://drive.google.com/drive/folders/1--PCsKWNPWBxLKJh5GTQker-k-FYVDoE?usp=sharing)
-- [FCN TensorBoard Data](https://drive.google.com/drive/folders/1e5xfH2OfWcU1vCDviKFd41SBKu9-B1eO?usp=sharing)
-- [UNET Model Checkpoints](https://drive.google.com/drive/folders/1NImZC4otqcvOs_A9uRRB0QofDZ9SbtTi?usp=sharing)
-- [UNET TensorBoard Data](https://drive.google.com/drive/folders/1HFXB6WyGJZH7JVcJtuf5b81lvcHm0vuU?usp=sharing)
-- [UNET ++ Model Checkpoints](https://drive.google.com/drive/folders/17YpDYWZIkUnKXH_yHP5bAZ24eBOf6cxa?usp=sharing)
-- [UNET++ TensorBoard Data](https://drive.google.com/drive/folders/1BbXT4l8ya2zE_IPoFQN1uixJRfYWzj2l?usp=sharing)
+The notebooks are archived byte-for-byte. No training was run during this refactor.
