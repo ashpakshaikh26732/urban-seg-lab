@@ -7,6 +7,17 @@ from training.config import TrainingConfig
 
 
 def predict_image(model, input_path, output_path, image_size):
+    """Segment one image and save the colorized mask as a PNG.
+
+    The mask is predicted at image_size, resized (nearest-neighbour) back to
+    the original image size and colored with the Cityscapes palette.
+
+    Args:
+        model: Built Keras segmentation model.
+        input_path: Path of the input image (3-channel decoded).
+        output_path: Destination PNG path; parent directories are created.
+        image_size: Model input size passed to preprocess_image.
+    """
     import tensorflow as tf
 
     from data.pipeline import preprocess_image
@@ -29,6 +40,20 @@ def predict_image(model, input_path, output_path, image_size):
 
 
 def predict_video(model, input_path, output_path, image_size):
+    """Segment each frame of a video and write the colorized masks as MP4.
+
+    The output keeps the input's frame size and frame rate.
+
+    Args:
+        model: Built Keras segmentation model.
+        input_path: Path of the input video.
+        output_path: Destination MP4 path; parent directories are created.
+        image_size: Model input size passed to preprocess_image.
+
+    Raises:
+        OSError: If the input cannot be opened or the output cannot be written.
+        ValueError: If the video has invalid dimensions or frame rate.
+    """
     import cv2
     import tensorflow as tf
 
@@ -73,6 +98,11 @@ def predict_video(model, input_path, output_path, image_size):
 
 
 def main(argv=None):
+    """CLI entry point: load a checkpoint and predict an image or video.
+
+    Args:
+        argv: Optional argument list; defaults to sys.argv[1:].
+    """
     parser = argparse.ArgumentParser(
         description="Predict Cityscapes masks from saved weights"
     )

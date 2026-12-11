@@ -1,3 +1,5 @@
+"""Tests for training configuration validation and Cityscapes file pairing."""
+
 import json
 import subprocess
 import sys
@@ -10,13 +12,21 @@ from training.config import TrainingConfig
 
 
 class ConfigurationTests(unittest.TestCase):
+    """Tests for loading and validating `TrainingConfig`."""
+
     def test_all_example_configs(self):
+        """Every JSON file in `configs/` loads, is named after its model and has 3 input
+        channels.
+        """
         for path in Path("configs").glob("*.json"):
             config = TrainingConfig.load(path)
             self.assertEqual(config.model, path.stem)
             self.assertEqual(config.input_shape[-1], 3)
 
     def test_invalid_values_are_rejected(self):
+        """Invalid model, size, batch size, epochs, strategy or learning rate raises
+        ValueError.
+        """
         for values in (
             {"model": "bad"},
             {"image_height": 33},
@@ -29,6 +39,9 @@ class ConfigurationTests(unittest.TestCase):
                 TrainingConfig(**values)
 
     def test_unknown_field_is_rejected(self):
+        """A config file containing an unknown field raises ValueError mentioning
+        "Unknown".
+        """
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "config.json"
             path.write_text(json.dumps({"batch_szie": 1}))
@@ -36,6 +49,9 @@ class ConfigurationTests(unittest.TestCase):
                 TrainingConfig.load(path)
 
     def test_dry_run_has_no_tensorflow_import_or_output_directories(self):
+        """A `--dry-run` of the training entry point prints the config without importing
+        TensorFlow or creating output directories.
+        """
         with tempfile.TemporaryDirectory() as directory:
             config = TrainingConfig(
                 checkpoint_dir=f"{directory}/checkpoints", log_dir=f"{directory}/logs"
@@ -61,7 +77,12 @@ class ConfigurationTests(unittest.TestCase):
 
 
 class PairingTests(unittest.TestCase):
+    """Tests for pairing Cityscapes images with label files."""
+
     def test_pairs_by_exact_sample_name(self):
+        """`discover_pairs` pairs an image with the label of the same sample name and
+        raises FileNotFoundError when only a differently named label exists.
+        """
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             image = root / "leftImg8bit/train/city/city_000_001_leftImg8bit.png"
@@ -77,6 +98,7 @@ class PairingTests(unittest.TestCase):
                 discover_pairs(root, "train")
 
     def test_empty_dataset_is_rejected(self):
+        """`discover_pairs` raises FileNotFoundError when the split has no files."""
         with tempfile.TemporaryDirectory() as directory:
             with self.assertRaises(FileNotFoundError):
                 discover_pairs(directory, "val")

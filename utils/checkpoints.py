@@ -6,6 +6,20 @@ import tensorflow as tf
 
 
 def resolve_checkpoint(path):
+    """Resolve a user-supplied path to a checkpoint path or weights file.
+
+    A directory resolves to its latest TensorFlow checkpoint; a trailing
+    ".index" is stripped.
+
+    Args:
+        path: Directory, checkpoint prefix, ".index" file or weights file.
+
+    Returns:
+        The checkpoint prefix or file path as a string.
+
+    Raises:
+        FileNotFoundError: If no checkpoint is found at the path.
+    """
     path = str(path)
     if Path(path).is_dir():
         checkpoint = tf.train.latest_checkpoint(path)
@@ -20,7 +34,25 @@ def resolve_checkpoint(path):
 
 
 def restore_model(model, path):
-    """The model must already be built. Fail on mismatched model variables."""
+    """Restore model weights from a TF checkpoint or a .weights.h5 file.
+
+    The model must already be built. Fails if model objects are not matched
+    by the checkpoint; extra checkpoint content (optimizer/epoch state) is
+    ignored. For notebook checkpoints that stored UNet++ convolutions via
+    optimizer variable references, those references are matched to the
+    model's trainable variables.
+
+    Args:
+        model: Built Keras model.
+        path: Checkpoint directory, prefix, ".index" file or .weights.h5 file.
+
+    Returns:
+        The resolved checkpoint path that was restored.
+
+    Raises:
+        ValueError: If a full ".keras" model file is given.
+        FileNotFoundError: If the checkpoint cannot be found.
+    """
     path = resolve_checkpoint(path)
     if path.endswith((".h5", ".keras")):
         if path.endswith(".keras"):

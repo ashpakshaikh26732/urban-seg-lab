@@ -14,7 +14,27 @@ from utils.runtime import create_strategy
 
 
 class Trainer:
+    """Distributed custom training loop with checkpointing and TensorBoard logging.
+
+    Builds the datasets, model, optimizer, loss and metrics under a
+    ``tf.distribute`` strategy. Uses ``DeepSupervisionLoss`` for
+    ``unet_plus_plus`` and ``SemanticSegmentationLoss`` otherwise.
+    """
     def __init__(self, config, resume=None, weights=None):
+        """Set up strategy, data, model, optimizer, checkpoint and metrics.
+
+        Args:
+            config: A ``TrainingConfig``.
+            resume: Optional checkpoint directory or prefix; restores model,
+                optimizer and epoch counter.
+            weights: Optional weights to load into the model only (no
+                optimizer or epoch state). Ignored if ``resume`` is given.
+
+        Raises:
+            ValueError: If the global batch size is not divisible by the number
+                of replicas, or the train set yields no full batch.
+            FileNotFoundError: If dataset files are missing.
+        """
         self.config = config
         tf.keras.utils.set_random_seed(config.seed)
         self.strategy = create_strategy(config.strategy)
@@ -71,6 +91,16 @@ class Trainer:
             self.val_loss = tf.keras.metrics.Mean(name="val_loss")
 
     def _step(self, batch, training):
+        """Run one per-replica step and update metrics.
+
+        Args:
+            batch: Tuple ``(images, labels)`` for this replica.
+            training: If True, compute gradients and apply the optimizer
+                update; otherwise run inference only.
+
+        The loss is averaged over the global batch size. Metrics are updated
+        with the final output when the model returns multiple outputs.
+        """
         images, labels = batch
         if training:
             with tf.GradientTape() as tape:
@@ -96,13 +126,26 @@ class Trainer:
 
     @tf.function
     def _train_step(self, batch):
+        """Run a training step on all replicas (``tf.function``)."""
         self.strategy.run(self._step, args=(batch, True))
 
     @tf.function
     def _val_step(self, batch):
+        """Run a validation step on all replicas (``tf.function``)."""
         self.strategy.run(self._step, args=(batch, False))
 
     def train(self):
+        """Train from the current epoch to ``config.epochs``.
+
+        Each epoch runs training then validation, writes TensorBoard scalars,
+        applies early stopping and LR reduction on ``val_loss``, and saves a
+        checkpoint (keeping the latest 5). Also writes ``config.json`` to the
+        log directory.
+
+        Raises:
+            FileExistsError: If starting from epoch 0 and the checkpoint
+                directory already contains a checkpoint.
+        """
         config = self.config
         checkpoint_dir = Path(config.checkpoint_dir)
         # Avoid overwriting an existing run unless explicitly resuming it.

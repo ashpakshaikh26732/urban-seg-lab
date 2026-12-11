@@ -9,6 +9,26 @@ from models import MODEL_NAMES
 
 @dataclass(frozen=True)
 class TrainingConfig:
+    """Immutable, validated training hyperparameters and paths.
+
+    Attributes:
+        model: Model name, one of ``MODEL_NAMES``.
+        data_root: Cityscapes root directory.
+        image_height: Input height; positive multiple of 32.
+        image_width: Input width; positive multiple of 32.
+        batch_size: Global batch size across all replicas.
+        epochs: Maximum number of epochs.
+        learning_rate: AdamW learning rate (> 0).
+        weight_decay: AdamW weight decay (>= 0).
+        checkpoint_dir: Directory for checkpoints.
+        log_dir: Directory for TensorBoard logs and the saved config.
+        backbone_weights: ``None`` or ``"imagenet"``.
+        strategy: ``"auto"``, ``"cpu"``, ``"gpu"`` or ``"tpu"``.
+        augment: Whether to augment training data.
+        seed: Random seed.
+        early_stopping_patience: Epochs without val_loss improvement before stopping.
+        lr_patience: Epochs without val_loss improvement before halving the LR.
+    """
     model: str = "unet"
     data_root: str = "datasets/cityscapes"
     image_height: int = 640
@@ -27,6 +47,11 @@ class TrainingConfig:
     lr_patience: int = 5
 
     def __post_init__(self):
+        """Validate field values.
+
+        Raises:
+            ValueError: If any field is out of range or not an allowed value.
+        """
         if self.model not in MODEL_NAMES:
             raise ValueError(f"model must be one of {MODEL_NAMES}")
         for name in ("image_height", "image_width"):
@@ -47,14 +72,28 @@ class TrainingConfig:
 
     @property
     def image_size(self):
+        """Return the input size as ``(image_height, image_width)``."""
         return self.image_height, self.image_width
 
     @property
     def input_shape(self):
+        """Return the model input shape ``(image_height, image_width, 3)``."""
         return (*self.image_size, 3)
 
     @classmethod
     def load(cls, path):
+        """Create a config from a JSON file.
+
+        Args:
+            path: Path to a JSON object whose keys are config field names;
+                omitted fields use their defaults.
+
+        Returns:
+            A validated ``TrainingConfig``.
+
+        Raises:
+            ValueError: If the JSON has unknown fields or values are invalid.
+        """
         values = json.loads(Path(path).read_text())
         unknown = values.keys() - {field.name for field in fields(cls)}
         if unknown:
@@ -62,4 +101,5 @@ class TrainingConfig:
         return cls(**values)
 
     def to_dict(self):
+        """Return the config as a plain dict of field names to values."""
         return asdict(self)

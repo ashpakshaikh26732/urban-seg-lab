@@ -4,7 +4,21 @@ import tensorflow as tf
 
 
 class SegmentationMetrics(tf.keras.metrics.Metric):
+    """Dataset-level segmentation metrics from an accumulated confusion matrix.
+
+    Rows of the (n_classes, n_classes) matrix are true classes and columns are
+    predicted classes. Pixels whose label is outside [0, n_classes) (void) are
+    excluded from all metrics.
+    """
+
     def __init__(self, n_classes=19, name="segmentation", **kwargs):
+        """Create the confusion-matrix state.
+
+        Args:
+            n_classes: Number of valid classes.
+            name: Name of the metric.
+            **kwargs: Forwarded to tf.keras.metrics.Metric.
+        """
         super().__init__(name=name, **kwargs)
         self.n_classes = n_classes
         self.confusion = self.add_weight(
@@ -12,6 +26,17 @@ class SegmentationMetrics(tf.keras.metrics.Metric):
         )
 
     def update_state(self, y_true, y_pred, sample_weight=None):
+        """Add a batch to the confusion matrix.
+
+        Labels are resized to the prediction grid with nearest-neighbour
+        interpolation; predictions are the argmax over the class axis.
+
+        Args:
+            y_true: Integer labels, shape (B, H, W) or (B, H, W, 1).
+            y_pred: Class scores, shape (B, h, w, C).
+            sample_weight: Optional scalar, per-example (B,), or per-pixel
+                weights broadcastable to (B, H, W) (or (B, H, W, 1)).
+        """
         if y_true.shape.rank == 3:
             y_true = y_true[..., tf.newaxis]
         y_true = tf.image.resize(y_true, tf.shape(y_pred)[1:3], method="nearest")
@@ -38,6 +63,18 @@ class SegmentationMetrics(tf.keras.metrics.Metric):
         self.confusion.assign_add(matrix)
 
     def result(self):
+        """Compute metrics from the accumulated confusion matrix.
+
+        With intersection = diag, total = row sum + column sum and
+        union = total - intersection: IoU = intersection / union and
+        Dice = 2 * intersection / total (0 where the denominator is 0). Means
+        are taken only over classes with union > 0.
+
+        Returns:
+            Dict with "mean_iou" and "dice" (scalars), "per_class_iou" and
+            "per_class_dice" (shape (n_classes,)), and "pixel_accuracy"
+            (trace / total pixel count).
+        """
         intersection = tf.linalg.diag_part(self.confusion)
         total = tf.reduce_sum(self.confusion, 0) + tf.reduce_sum(self.confusion, 1)
         union = total - intersection
@@ -57,4 +94,5 @@ class SegmentationMetrics(tf.keras.metrics.Metric):
         }
 
     def reset_state(self):
+        """Zero the confusion matrix."""
         self.confusion.assign(tf.zeros_like(self.confusion))

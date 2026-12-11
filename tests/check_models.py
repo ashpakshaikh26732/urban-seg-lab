@@ -21,6 +21,23 @@ SOURCES = {
 
 
 def check_model(name):
+    """Run the inference and checkpoint-migration check for one model.
+
+    Builds the archived notebook classes for the model (class definitions only,
+    shrunk to 64x64 inputs and without ImageNet weights), runs a forward pass,
+    and saves a notebook-style checkpoint (model plus an unused SGD optimizer).
+    The refactored model from `models.build_model` is then restored from that
+    checkpoint and its outputs are compared with the original, and each output
+    is checked to be a softmax over the last axis. No gradients are computed.
+
+    Args:
+        name: Key of `SOURCES` selecting the model ("fcn", "unet" or
+            "unet_plus_plus").
+
+    Raises:
+        AssertionError: If the number of outputs, the restored outputs, the
+            softmax sums or the final output shape do not match expectations.
+    """
     import numpy as np
     import tensorflow as tf
 
@@ -79,6 +96,12 @@ def check_model(name):
 
 
 def main():
+    """Parse the command line and run the model checks.
+
+    With `--model`, checks that single model in this process. Without it, runs
+    each model in `SOURCES` in a separate subprocess so TensorFlow memory is
+    released between models.
+    """
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--model", choices=tuple(SOURCES))
     args = parser.parse_args()

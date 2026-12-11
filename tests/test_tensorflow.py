@@ -16,11 +16,17 @@ from utils.checkpoints import restore_model
 
 
 class PipelineTests(unittest.TestCase):
+    """Tests for label mapping and the tf.data input pipeline."""
+
     def test_mapping_handles_void_255(self):
+        """`map_labels` maps raw label ids to train ids and keeps void (255) as 255."""
         actual = map_labels(tf.constant([0, 7, 8, 33, 255], tf.int32))
         np.testing.assert_array_equal(actual, [255, 0, 1, 18, 255])
 
     def test_png_pipeline_keeps_void_and_preprocesses_rgb(self):
+        """`build_dataset` resizes PNG pairs, applies the expected RGB preprocessing to
+        the image and preserves mapped and void labels.
+        """
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             image = root / "leftImg8bit/val/city/city_000_001_leftImg8bit.png"
@@ -44,7 +50,12 @@ class PipelineTests(unittest.TestCase):
 
 
 class LossAndMetricTests(unittest.TestCase):
+    """Tests for the segmentation losses and metrics."""
+
     def test_confusion_scores_exclude_void_and_reset(self):
+        """`SegmentationMetrics` ignores void pixels when computing IoU, Dice and pixel
+        accuracy, and `reset_state` clears them.
+        """
         metric = SegmentationMetrics(n_classes=2)
         labels = tf.constant([[[[0], [1]], [[1], [255]]]])
         prediction = tf.one_hot([[[0, 0], [1, 1]]], 2)
@@ -57,6 +68,9 @@ class LossAndMetricTests(unittest.TestCase):
         self.assertEqual(float(metric.result()["pixel_accuracy"]), 0)
 
     def test_losses_ignore_void_at_all_scales(self):
+        """Losses are unaffected by predictions at void pixels, are zero for all-void
+        labels, and `DeepSupervisionLoss` handles heads of different resolution.
+        """
         labels = tf.constant([[[[0], [255]], [[1], [255]]]])
         probabilities = tf.nn.softmax(tf.ones((1, 2, 2, 19)), axis=-1)
         changed = tf.tensor_scatter_nd_update(
@@ -72,6 +86,9 @@ class LossAndMetricTests(unittest.TestCase):
         np.testing.assert_allclose(deep.compute_per_sample(void, heads), [0.0])
 
     def test_metrics_aggregate_across_batches(self):
+        """`SegmentationMetrics` accumulates its confusion counts over multiple
+        `update_state` calls.
+        """
         metric = SegmentationMetrics(n_classes=2)
         metric.update_state(tf.constant([[[0]]]), tf.one_hot([[[0]]], 2))
         metric.update_state(tf.constant([[[1, 1]]]), tf.one_hot([[[0, 1]]], 2))
@@ -81,11 +98,24 @@ class LossAndMetricTests(unittest.TestCase):
 
 
 class CheckpointAndPredictionTests(unittest.TestCase):
+    """Tests for checkpoint restoration and single-image prediction."""
+
     def test_legacy_list_held_layers_restore_via_optimizer_references(self):
+        """`restore_model` restores a legacy list-of-layers checkpoint into the modern
+        block via optimizer references, fails on a checkpoint without optimizer
+        state, and does not change optimizer iterations.
+        """
         from models.unet_plus_plus import Unet_plus_plus_convolutional_block
 
         class LegacyBlock(tf.keras.Model):
+            """Stand-in for the archived notebook block that held its conv layers in a
+            Python list.
+            """
+
             def __init__(self):
+                """Create two 4-filter 3x3 same-padded ReLU Conv2D layers in
+                `conv_layers`.
+                """
                 super().__init__()
                 self.conv_layers = [
                     tf.keras.layers.Conv2D(4, 3, padding="same", activation="relu")
@@ -93,6 +123,14 @@ class CheckpointAndPredictionTests(unittest.TestCase):
                 ]
 
             def call(self, inputs):
+                """Apply each convolution in sequence.
+
+                Args:
+                    inputs: Input feature tensor of shape (batch, height, width, channels).
+
+                Returns:
+                    The output of the last convolution.
+                """
                 for layer in self.conv_layers:
                     inputs = layer(inputs)
                 return inputs
@@ -118,6 +156,9 @@ class CheckpointAndPredictionTests(unittest.TestCase):
         self.assertEqual(int(optimizer.iterations), 0)
 
     def test_checkpoint_restore_and_png_prediction(self):
+        """`restore_model` recovers saved weights and `predict_image` writes a PNG with
+        the original image size.
+        """
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             model = tf.keras.Sequential(
@@ -143,11 +184,28 @@ class CheckpointAndPredictionTests(unittest.TestCase):
 
 
 class TrainerIntegrationTests(unittest.TestCase):
+    """Integration tests for `Trainer` using a tiny model and dataset."""
+
     def test_validation_and_resume_without_weight_updates(self):
+        """`Trainer` runs a validation step and resumes from a checkpoint without
+        changing weights or optimizer iterations, and without creating output
+        directories.
+        """
         from training.config import TrainingConfig
         from training.trainer import Trainer
 
         def tiny_model(*args, **kwargs):
+            """Return a single-layer softmax Conv2D model, ignoring all arguments.
+
+            Used to patch `training.trainer.build_model`.
+
+            Args:
+                *args: Ignored.
+                **kwargs: Ignored.
+
+            Returns:
+                A `tf.keras.Sequential` model mapping (32, 32, 3) inputs to 19 classes.
+            """
             return tf.keras.Sequential(
                 [
                     tf.keras.layers.Input((32, 32, 3)),

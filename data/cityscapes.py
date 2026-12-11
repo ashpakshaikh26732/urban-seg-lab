@@ -4,6 +4,20 @@ from pathlib import Path
 
 
 def discover_pairs(root, split):
+    """Find matching Cityscapes image and label-ID files for a split.
+
+    Args:
+        root: Dataset root (str or Path) containing ``leftImg8bit`` and ``gtFine``.
+        split: One of ``"train"``, ``"val"`` or ``"test"``.
+
+    Returns:
+        List of ``(image_path, label_path)`` string tuples, sorted by image path.
+        Labels are the ``*_gtFine_labelIds.png`` files.
+
+    Raises:
+        ValueError: If ``split`` is not valid.
+        FileNotFoundError: If no images are found, or an image has no label file.
+    """
     if split not in ("train", "val", "test"):
         raise ValueError(f"Invalid split: {split}")
     root = Path(root)

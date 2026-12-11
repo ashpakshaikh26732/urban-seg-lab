@@ -7,6 +7,20 @@ from .config import TrainingConfig
 
 
 def main(argv=None):
+    """Parse arguments, load the config and run training.
+
+    Args:
+        argv: Optional list of CLI arguments (defaults to ``sys.argv[1:]``).
+            Supports ``--config`` (required), ``--resume``, ``--weights``
+            and ``--dry-run``.
+
+    Returns:
+        None. With ``--dry-run`` the config is printed as JSON and nothing else
+        runs; otherwise ``Trainer.train`` is called (TensorFlow imported lazily).
+
+    Raises:
+        SystemExit: On argument errors, including both ``--resume`` and ``--weights``.
+    """
     parser = argparse.ArgumentParser(
         description="Train one Cityscapes segmentation model"
     )

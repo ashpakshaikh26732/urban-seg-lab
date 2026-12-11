@@ -4,6 +4,18 @@ import tensorflow as tf
 
 
 def create_strategy(device="auto"):
+    """Create a tf.distribute strategy for the requested device.
+
+    Args:
+        device: "tpu", "cpu", "gpu" or "auto". "auto" uses MirroredStrategy if
+            GPUs exist, otherwise the default strategy.
+
+    Returns:
+        A tf.distribute.Strategy.
+
+    Raises:
+        RuntimeError: If device is "gpu" and no GPU is available.
+    """
     if device == "tpu":
         resolver = tf.distribute.cluster_resolver.TPUClusterResolver()
         tf.config.experimental_connect_to_cluster(resolver)

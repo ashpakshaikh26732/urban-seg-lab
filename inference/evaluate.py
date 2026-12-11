@@ -7,6 +7,20 @@ from training.config import TrainingConfig
 
 
 def evaluate(config, checkpoint, split="val"):
+    """Evaluate a checkpoint on a dataset split.
+
+    Args:
+        config: TrainingConfig with data_root, image_size, batch_size, model
+            and input_shape.
+        checkpoint: Checkpoint directory, prefix or .weights.h5 path.
+        split: Dataset split name, "train" or "val".
+
+    Returns:
+        Dict of JSON-serializable SegmentationMetrics results (lists/floats)
+        plus "loss", the mean per-sample loss over the split. The loss is
+        DeepSupervisionLoss for "unet_plus_plus", otherwise
+        SemanticSegmentationLoss.
+    """
     import tensorflow as tf
 
     from data.pipeline import build_dataset
@@ -36,6 +50,11 @@ def evaluate(config, checkpoint, split="val"):
 
 
 def main(argv=None):
+    """CLI entry point: evaluate a checkpoint and print results as JSON.
+
+    Args:
+        argv: Optional argument list; defaults to sys.argv[1:].
+    """
     parser = argparse.ArgumentParser(description="Evaluate a Cityscapes checkpoint")
     parser.add_argument("--config", required=True)
     parser.add_argument("--checkpoint", required=True)

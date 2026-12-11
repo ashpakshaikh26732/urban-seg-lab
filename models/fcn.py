@@ -4,7 +4,15 @@ import tensorflow as tf
 
 
 class Encoder(tf.keras.models.Model):
+    """ResNet50 backbone exposing five multi-scale feature maps (strides 2 to 32)."""
+
     def __init__(self, input_shape=(768, 1536, 3), weights=None):
+        """Build the ResNet50 feature extractor.
+
+        Args:
+            input_shape: Input image shape (H, W, C). Defaults to (768, 1536, 3).
+            weights: ResNet50 weights ("imagenet", a path, or None).
+        """
         super().__init__()
         base_model = tf.keras.applications.ResNet50(
             include_top=False, weights=weights, input_shape=input_shape
@@ -22,11 +30,29 @@ class Encoder(tf.keras.models.Model):
         self.encoder = tf.keras.Model(inputs=base_model.input, outputs=self.outputs)
 
     def call(self, inputs, training=False):
+        """Extract multi-scale features.
+
+        Args:
+            inputs: Image batch of shape (B, H, W, C).
+            training: Whether layers run in training mode. Defaults to False.
+
+        Returns:
+            List of 5 feature maps [p1..p5] from conv1_relu, conv2_block3_out,
+            conv3_block4_out, conv4_block6_out and conv5_block3_out, at strides
+            2, 4, 8, 16 and 32 relative to the input.
+        """
         return self.encoder(inputs, training=training)
 
 
 class Decoder(tf.keras.models.Model):
+    """FCN decoder: upsamples deep features and fuses shallower ones through 1x1 skip convs."""
+
     def __init__(self, nclasses=19):
+        """Create the transpose-conv upsampling stages, skip projections and head.
+
+        Args:
+            nclasses: Number of output classes (channels of every stage). Defaults to 19.
+        """
         super().__init__()
 
         self.upsample1 = tf.keras.layers.Conv2DTranspose(
@@ -75,6 +101,18 @@ class Decoder(tf.keras.models.Model):
         self.softmax = tf.keras.layers.Softmax(axis=-1)
 
     def call(self, inputs, training=False):
+        """Decode encoder features into per-pixel class probabilities.
+
+        Upsamples p5 by 2 and adds a projected p4 skip, repeats with p3 and p2, then
+        upsamples by 4 to input resolution (p1 is unused).
+
+        Args:
+            inputs: Sequence of 5 encoder feature maps (p1, p2, p3, p4, p5).
+            training: Whether BatchNormalization runs in training mode. Defaults to False.
+
+        Returns:
+            Tensor (B, H, W, nclasses) of softmax probabilities.
+        """
         p1, p2, p3, p4, p5 = inputs
 
         o = self.upsample1(p5)
@@ -107,12 +145,30 @@ class Decoder(tf.keras.models.Model):
 
 
 class FCN(tf.keras.models.Model):
+    """FCN segmentation model: ResNet50 Encoder followed by a skip-fusion Decoder."""
+
     def __init__(self, input_shape=(768, 1536, 3), n_classes=19, weights=None):
+        """Create the encoder and decoder.
+
+        Args:
+            input_shape: Input image shape (H, W, C). Defaults to (768, 1536, 3).
+            n_classes: Number of segmentation classes. Defaults to 19.
+            weights: ResNet50 weights ("imagenet", a path, or None).
+        """
         super().__init__()
         self.Encoder = Encoder(input_shape, weights)
         self.Decoder = Decoder(n_classes)
 
     def call(self, inputs, training=False):
+        """Run the full model.
+
+        Args:
+            inputs: Image batch of shape (B, H, W, C).
+            training: Whether layers run in training mode. Defaults to False.
+
+        Returns:
+            Tensor (B, H, W, n_classes) of softmax probabilities.
+        """
         x = self.Encoder(inputs, training=training)
         x = self.Decoder(x, training=training)
         return x
