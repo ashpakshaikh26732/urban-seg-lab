@@ -1,43 +1,70 @@
-# Cityscapes semantic segmentation
+# UrbanSegLab
 
-A personal project developed in my second year, now organized as a Python codebase.
-FCN, UNet and UNet++ use TensorFlow and ResNet50 encoders. The original notebooks,
-outputs, historical results and checkpoint links are preserved in
-[notebooks/README-original.md](notebooks/README-original.md).
+**An evolving lab for urban scene segmentation, modern vision models, and learning through experiments.**
 
-```text
-configs/       Model-specific JSON settings
-models/        FCN, UNet and UNet++ architectures and model factory
-metrics/       Mean/per-class IoU, Dice and pixel accuracy
-losses/        Class-weighted cross entropy + Dice; deep supervision loss
-data/          Cityscapes file pairing, label mapping and tf.data pipelines
-training/      Training CLI, configuration and custom distributed loop
-inference/     Checkpoint evaluation and image/video prediction
-utils/         Device strategies, checkpoint loading and mask colors
-tests/         Synthetic checks that do not train models
-notebooks/     Original notebooks, kept unchanged for reference
-```
+This project started in my second year with FCN, UNet, and UNet++ notebooks on
+Cityscapes. I’m returning to it with a new goal: build a codebase where I can
+explore better models, understand what changes their behavior, and document what
+I learn. The original experiments are the starting point for that work.
 
-## Setup
+The current implementation provides modular TensorFlow baselines. Next comes
+experimentation with DINOv3 and other modern approaches, backed by comparable
+evaluations and clear experiment notes.
 
-Use Python 3.10–3.12. From the repository root:
+[Quick start](#quick-start) · [Models](#models) · [Prediction](#predict-from-a-checkpoint) ·
+[Evaluation](#evaluate) · [Training](#train) · [Roadmap](#roadmap)
+
+## What’s here
+
+- **Three baselines:** FCN, UNet, and UNet++ with ResNet50 encoders.
+- **Shared data pipeline:** Cityscapes file pairing, augmentation, and 19-class label mapping.
+- **Separate modules:** architectures, losses, metrics, training, and inference.
+- **Checkpoint workflows:** restore existing weights, evaluate, or predict image and video masks.
+- **Custom training loop:** AdamW, distribution strategies, deep supervision, and TensorBoard.
+- **Preserved history:** all six original notebooks, their outputs, and the original project README.
+
+**Current status:** the notebook-to-module refactor is complete. DINOv3 integration
+and new experiments are planned; they are not implemented yet. No new training
+or benchmark run was performed as part of the refactor.
+
+## Models
+
+| Model | Encoder | Loss | Default input (H × W) | Configuration |
+| --- | --- | --- | --- | --- |
+| FCN | ResNet50 | Weighted cross entropy + Dice | 768 × 1536 | [fcn.json](configs/fcn.json) |
+| UNet | ResNet50 | Weighted cross entropy + Dice | 640 × 1280 | [unet.json](configs/unet.json) |
+| UNet++ | ResNet50 | Cross entropy across five supervision heads | 384 × 768 | [unet_plus_plus.json](configs/unet_plus_plus.json) |
+
+UNet++ uses its final output head for prediction and metrics. During training,
+each head is supervised at its own resolution.
+
+## Quick start
+
+Use **Python 3.10–3.12**. The current baselines target **TensorFlow 2.18** and
+**Keras 3.8**. Run these commands from the repository root:
 
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install -e .
-# Optional, for video prediction:
+
+# Inspect a configuration without importing TensorFlow or starting training.
+python -m training.train --config configs/unet.json --dry-run
+```
+
+For video prediction, install the optional OpenCV dependency:
+
+```bash
 python -m pip install -e '.[video]'
 ```
 
-The code targets TensorFlow 2.18 with Keras 3.8, matching the notebook era. For TPU use, install the
-compatible TensorFlow/TPU runtime in your TPU environment and set `strategy` to
-`"tpu"`. `"auto"` selects available GPUs or CPU; `"cpu"` and `"gpu"` are explicit
-choices. Device initialization happens only when an entry point runs.
+Model construction does not download weights by default. To run prediction,
+you’ll need a compatible saved checkpoint; to evaluate or train, you’ll also
+need the dataset.
 
-## Dataset and configuration
+## Prepare Cityscapes
 
-Extract the downloaded Cityscapes archives into one directory:
+Extract your Cityscapes image and fine-annotation archives into a shared root:
 
 ```text
 datasets/cityscapes/
@@ -49,97 +76,186 @@ datasets/cityscapes/
     └── val/<city>/*_gtFine_labelIds.png
 ```
 
-Set `data_root` in a copy of `configs/fcn.json`, `configs/unet.json` or
-`configs/unet_plus_plus.json`. Paths are relative to the working directory;
-absolute paths work too. Files are paired by city and sample name. Raw label IDs
-are mapped to the 19 training classes; void IDs remain 255. Use `labelIds` masks,
-not `labelTrainIds`, color masks or instance masks. The public test split has no
-usable ground-truth labels, so evaluation defaults to validation.
+Set `data_root` in your chosen JSON configuration. Use the raw `labelIds` masks;
+`labelTrainIds`, color masks, and instance masks have different encodings. The
+pipeline pairs images and labels by city and sample name, maps raw IDs to the
+19 training classes, and preserves void pixels as `255`.
 
-Defaults retain each dedicated notebook's image resolution and learning rate.
-Dimensions must be multiples of 32, and `batch_size` is the **global** batch size
-across replicas. Set it to a multiple of the replica count for distributed runs.
-All image paths use RGB input and ResNet50 preprocessing. `backbone_weights` is
-`null` by default, so model construction does not download weights. For a future
-training run from ImageNet initialization, set it to `"imagenet"`.
+Evaluation defaults to `val`. The public test split does not provide usable
+ground-truth labels for this local evaluation pipeline. Dataset files and
+checkpoint files are not bundled with the repository.
 
-## Use your existing checkpoints
+## Predict from a checkpoint
 
-Evaluation and prediction restore weights and use `training=False`. They do not
-create an optimizer, update weights or write checkpoints. A checkpoint argument
-can be a directory containing TensorFlow checkpoint metadata, a prefix such as
-`/path/to/ckpt-66`, or a Keras `.weights.h5` file.
+### Image
 
 ```bash
-python -m inference.predict --config configs/unet.json \
+python -m inference.predict \
+  --config configs/unet.json \
   --checkpoint /path/to/unet/ckpt-66 \
-  --input /path/to/street.png --output outputs/mask.png
-
-python -m inference.evaluate --config configs/unet.json \
-  --checkpoint /path/to/unet/ckpt-66
-
-python -m inference.predict --config configs/unet_plus_plus.json \
-  --checkpoint /path/to/unet_plus_plus \
-  --input /path/to/street.mp4 --output outputs/masks.mp4 --video
+  --input /path/to/street.png \
+  --output outputs/mask.png
 ```
 
-Predictions use the Cityscapes RGB palette at the original image/video dimensions.
-Video output contains masks and does not preserve audio. UNet++ has five output
-heads; prediction and metrics use the final head. Its loss supervises every head
-at its own resolution.
-
-The model attribute names, layers and filter sizes were retained from
-`FCN.ipynb`, `Unet.ipynb` and `UNET++.ipynb`. The older combined experiments contain
-different architectures, so their checkpoints may require the corresponding
-original definitions. The loader also recovers list-held UNet++ convolution weights from the optimizer
-references in legacy TensorFlow checkpoints, without creating optimizer slots.
-New UNet++ checkpoints explicitly track those layers. Restore checks fail on
-unmatched model variables rather than silently accepting missing weights. Original checkpoint files are not in
-this repository, so compatibility with your actual saved files must still be
-verified. Use the same architecture and input resolution as the saved run.
-
-## Training entry point
-
-Training runs only when explicitly invoked without `--dry-run`:
+### Video
 
 ```bash
-# Safe configuration check: no TensorFlow import, dataset access or training.
-python -m training.train --config configs/unet.json --dry-run
-
-# Future training, only when you want it:
-python -m training.train --config configs/unet.json
-python -m training.train --config configs/unet.json --resume /path/to/ckpt-66
-python -m training.train --config configs/unet.json --weights /path/to/model.weights.h5
+python -m inference.predict \
+  --config configs/unet_plus_plus.json \
+  --checkpoint /path/to/unet_plus_plus \
+  --input /path/to/street.mp4 \
+  --output outputs/masks.mp4 \
+  --video
 ```
 
-`--resume` restores model, optimizer and the last completed epoch from a TensorFlow
-object checkpoint; `--weights` starts a new optimizer and epoch count. Keep old
-checkpoint folders as restore sources and choose a new `checkpoint_dir` for new
-runs. Existing runs are not overwritten by a fresh invocation. Checkpoints record
-the completed epoch; resuming starts at the next epoch. Learning rate reduction
-and early stopping patience counters restart when resuming.
+Outputs use the Cityscapes RGB palette at the original image or video dimensions.
+The output video contains segmentation masks and does not preserve audio.
 
-The custom loop supports CPU, GPU and TPU strategies, AdamW, early stopping,
-learning rate reduction, TensorBoard and five retained checkpoints. TensorBoard
-logs live in `log_dir`; resolved settings are saved alongside them.
+Prediction and evaluation use `training=False`; they do not update weights or
+write checkpoints. Accepted checkpoint inputs are a TensorFlow checkpoint
+directory, a checkpoint prefix such as `ckpt-66`, or a Keras `.weights.h5` file.
+See [checkpoint compatibility](#checkpoint-compatibility) for legacy runs.
 
-## Validation and migration notes
+## Evaluate
+
+```bash
+python -m inference.evaluate \
+  --config configs/unet.json \
+  --checkpoint /path/to/unet/ckpt-66
+```
+
+The command prints JSON containing loss, mean IoU, per-class IoU, mean Dice,
+per-class Dice, and pixel accuracy. Per-class arrays follow the order in
+[data/labels.py](data/labels.py).
+
+Metrics accumulate a confusion matrix across the dataset. Void pixels are
+excluded, and classes absent from both labels and predictions are excluded from
+macro averages. All input paths share RGB input and ResNet50 preprocessing.
+
+## Configure an experiment
+
+Start with one of the files in [configs/](configs/). Paths are resolved relative
+to the working directory; absolute paths work too.
+
+| Setting | Purpose |
+| --- | --- |
+| `model` | `fcn`, `unet`, or `unet_plus_plus` |
+| `data_root` | Directory containing `leftImg8bit/` and `gtFine/` |
+| `image_height`, `image_width` | Input dimensions; multiples of 32 |
+| `batch_size` | Global batch size across all replicas |
+| `epochs`, `learning_rate`, `weight_decay` | Training settings |
+| `checkpoint_dir`, `log_dir` | Checkpoint and TensorBoard output directories |
+| `backbone_weights` | `null` for no download, or `"imagenet"` for pretrained initialization |
+| `strategy` | `auto`, `cpu`, `gpu`, or `tpu` |
+| `augment`, `seed` | Training augmentation and random seed |
+
+Defaults retain the dedicated notebooks’ input resolutions and learning rates.
+For distributed training, choose a global batch size divisible by the replica
+count. `auto` selects available GPUs or falls back to CPU. TPU initialization is
+explicit: set `strategy` to `"tpu"` and use a compatible TensorFlow/TPU runtime.
+
+## Train
+
+Training begins only when the training command is run **without `--dry-run`**.
+Choose output directories for the new experiment before starting.
+
+```bash
+# Start an experiment.
+python -m training.train --config configs/unet.json
+
+# Resume model, optimizer, and completed epoch from a TensorFlow checkpoint.
+python -m training.train --config configs/unet.json \
+  --resume /path/to/unet/ckpt-66
+
+# Initialize weights with a fresh optimizer and epoch count.
+python -m training.train --config configs/unet.json \
+  --weights /path/to/model.weights.h5
+```
+
+The custom loop includes early stopping, learning rate reduction, TensorBoard
+logging, and retention of the five most recent checkpoints. Resuming starts at
+the next epoch; early stopping and learning rate patience counters restart.
+Keep existing checkpoints as restore sources and use a new `checkpoint_dir`
+for a new experiment.
+
+Resolved configuration is saved in `log_dir/config.json`. To inspect logs using
+the default directory layout:
+
+```bash
+tensorboard --logdir runs
+```
+
+## Project structure
+
+```text
+.
+├── configs/       # Model-specific experiment settings
+├── data/          # File discovery, class definitions, and tf.data pipelines
+├── models/        # FCN, UNet, UNet++, and model factory
+├── losses/        # Masked segmentation and deep supervision losses
+├── metrics/       # Dataset-level IoU, Dice, and pixel accuracy
+├── training/      # Configuration, CLI, and custom distributed loop
+├── inference/     # Checkpoint evaluation and image/video prediction
+├── utils/         # Device strategies, checkpoint loading, and visualization
+├── tests/         # Synthetic checks and notebook checkpoint migration checks
+└── notebooks/     # Original notebooks and archived project documentation
+```
+
+## Validation
 
 ```bash
 python -m unittest discover -s tests -v
 python -m tests.check_models
 ```
 
-These checks use synthetic data and inference only, with no training steps or
-weight downloads. The model check also restores checkpoints produced by the
-original notebook classes into the extracted models at a small resolution.
+The checks cover configuration, file pairing, label mapping, preprocessing,
+losses, metrics, prediction, and checkpoint restoration. The model migration
+check builds the original notebook classes at a small resolution, saves
+synthetic checkpoints, and compares predictions after restoration into the
+refactored models. These checks run inference and validation without training
+steps, optimizer updates, or pretrained weight downloads.
 
-The refactor fixes void-label handling: notebook preprocessing replaced void
-pixels with class 0, and some metrics counted those pixels inconsistently. Losses
-now mask them before cross entropy and Dice; metrics share a dataset-level
-confusion matrix and exclude absent classes from macro averages. Augmentation
-adjusts brightness before ResNet preprocessing. Batch normalization and dropout
-receive the explicit training flag. These fixes mean new evaluation scores can
-differ from the historical notebook results.
+### Checkpoint compatibility
 
-The notebooks are archived byte-for-byte. No training was run during this refactor.
+Architectures retain the layers, filter sizes, and existing model attribute
+names from the dedicated `FCN.ipynb`, `Unet.ipynb`, and `UNET++.ipynb` notebooks.
+The legacy loader also recovers list-held UNet++ convolution weights from
+optimizer references without allocating optimizer slots. New UNet++ checkpoints
+explicitly track those layers.
+
+Use the architecture and input resolution associated with your saved run.
+Some older combined notebooks define different architectures and may require
+their original definitions. Restoration checks reject unmatched model variables.
+Migration checks use synthetic checkpoints; compatibility with the actual
+historical checkpoint files still needs verification.
+
+### Comparing historical results
+
+The refactor corrects void-label handling: the notebooks replaced ignored pixels
+with class 0, and some metrics treated those pixels inconsistently. Losses now
+mask void pixels, metrics share a dataset-level confusion matrix, augmentation
+adjusts brightness before ResNet preprocessing, and batch normalization and
+dropout receive an explicit training flag.
+
+These changes can affect scores. Historical notebook results are preserved as
+experiment history and should be re-evaluated before comparison with new runs.
+
+## Roadmap
+
+- [x] Move notebook pipelines into connected Python modules.
+- [x] Add shared preprocessing, losses, and metrics.
+- [x] Add explicit training, evaluation, and prediction entry points.
+- [x] Check migration against the original notebook architectures.
+- [ ] Verify the historical checkpoints and establish fresh baseline evaluations.
+- [ ] Explore DINOv3 integration for semantic segmentation.
+- [ ] Experiment with additional encoders and segmentation heads.
+- [ ] Record experiment settings, ablations, qualitative outputs, and learning notes.
+- [ ] Publish comparable benchmarks as experiments are completed.
+
+## Origins and archived work
+
+All six notebooks are preserved unchanged in [notebooks/](notebooks/). The
+[original project README](notebooks/README-original.md) contains the historical
+results, sample predictions, output video links, and checkpoint links.
+
+Built and maintained by [Ashpak Shaikh](https://github.com/ashpakshaikh26732).
